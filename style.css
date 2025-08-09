@@ -1,0 +1,13 @@
+p strong {
+    color: orange;
+}
+
+li strong {
+    color: inherit;
+}
+
+img{
+    border-radius: 15px;
+    max-height: 250px;
+ }
+ 
