@@ -121,18 +121,6 @@ def initialize_session_state():
         if key not in st.session_state:
             st.session_state[key] = value
 
-    if 'mcp_manager' not in st.session_state:
-        try:
-            with open(MCP_CONFIG_FILE, 'r') as f:
-                config_data = json.load(f)
-                server_configs = config_data.get("mcpServers", {})
-                st.session_state.mcp_manager = MCPManager(server_configs)
-                print("MCPManager initialized with server configs.")
-        except Exception as e:
-            st.session_state.mcp_manager = MCPManager({}) # Init empty on error
-            st.error(f"Could not load {MCP_CONFIG_FILE}: {e}", icon="🚨")
-
-
 initialize_session_state() # Call initialization
 
 # --- Assume OpenAI client setup is correct ---
@@ -827,62 +815,49 @@ with st.sidebar:
                 except json.JSONDecodeError as e:
                     st.error(f"Invalid JSON: {e}")
 
-
-
-
-        if st.button("🔄 Reload"):
-            try:
-                config_data = json.loads(st.session_state.mcp_config_json_str)
-                server_configs = config_data.get("mcpServers", {})
-                # Re-initialize the manager with the new configs
-                st.session_state.mcp_manager = MCPManager(server_configs)
-                st.session_state.discovered_tools = {}
-                reload_success_notif = st.success("MCP configuration reloaded!")
-                time.sleep(1)
-                reload_success_notif.empty()
-                print("MCPManager re-initialized.")
-            except Exception as e:
-                st.error(f"Could not reload config: Invalid JSON or other error. {e}")
-
-
-
-        # --- Display the Toggles for Discovered Tools ---
-       # print("Discovered tools: ", st.session_state.discovered_tools)
-
-        # Check if empty or not
-        if st.session_state.discovered_tools == {}:
+        if st.button("🔄 Discover Tools"):
             with st.spinner("Discovering tools from all servers..."):
-                loop = get_or_create_eventloop()
-                discovered = loop.run_until_complete(st.session_state.mcp_manager.discover_all_tools())
-                st.session_state.discovered_tools = discovered
+                try:
+                    config_data = json.loads(st.session_state.mcp_config_json_str)
+                    server_configs = config_data.get("mcpServers", {})
+                    # Create a temporary manager just for discovery
+                    temp_manager = MCPManager(server_configs)
+                    
+                    loop = get_or_create_eventloop()
+                    discovered = loop.run_until_complete(temp_manager.discover_all_tools())
+                    
+                    # Store the result in session state as our cache
+                    st.session_state.discovered_tools = discovered
 
-                for server, tools in discovered.items():
-                    if isinstance(tools, list): # Check if discovery was successful
-                        for tool in tools:
-                            if tool.name not in st.session_state.mcp_tool_states:
-                                st.session_state.mcp_tool_states[tool.name] = True
-                tool_discovery_success_notif = st.success("Tool discovery complete!")
-                time.sleep(1)
-                tool_discovery_success_notif.empty()
-                # A rerun happens automatically when session_state is modified
+                    # Initialize the toggles for any newly discovered tools
+                    for server, tools in discovered.items():
+                        if isinstance(tools, list):
+                            for tool in tools:
+                                if tool.name not in st.session_state.mcp_tool_states:
+                                    st.session_state.mcp_tool_states[tool.name] = True
+                    st.success("Tool discovery complete!")
+                    time.sleep(1)
+                except Exception as e:
+                    st.error(f"Could not discover tools: {e}")
 
         st.subheader("Tool Permissions")
-        for server_name, tools in st.session_state.discovered_tools.items():
-            with st.expander(f"Server: {server_name}", expanded=False):
-                st.markdown(f"**Server: `{server_name}`**")
-                if isinstance(tools, str): # Handle the error case
-                    st.error(tools)
-                elif not tools:
-                    st.caption("No tools found on this server.")
-                else:
-                    for tool in tools:
-                        # The checkbox directly reads from and writes to our state dictionary
-                        st.session_state.mcp_tool_states[tool.name] = st.checkbox(
-                            label=f"`{tool.name}`",
-                            value=st.session_state.mcp_tool_states.get(tool.name, True),
-                            key=f"mcp_toggle_{tool.name}", # Unique key for the widget
-                            help=tool.description or "No description provided."
-                        )
+        if not st.session_state.discovered_tools:
+            st.caption("No tools discovered. Click 'Discover Tools' above.")
+        else:
+            for server_name, tools in st.session_state.discovered_tools.items():
+                with st.expander(f"Server: {server_name}", expanded=True): # Expanded by default
+                    if isinstance(tools, str): # Handle the error case from discovery
+                        st.error(tools)
+                    elif not tools:
+                        st.caption("No tools found on this server.")
+                    else:
+                        for tool in tools:
+                            st.session_state.mcp_tool_states[tool.name] = st.checkbox(
+                                label=f"`{tool.name}`",
+                                value=st.session_state.mcp_tool_states.get(tool.name, True),
+                                key=f"mcp_toggle_{tool.name}",
+                                help=tool.description or "No description provided."
+                            )
 
     # --- Settings Tab ---
     with settings_tab:
@@ -1311,6 +1286,16 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                     }
                     st.session_state.messages.append(assistant_message_with_tool_call)
 
+                    try:
+                        config_data = json.loads(st.session_state.mcp_config_json_str)
+                        server_configs = config_data.get("mcpServers", {})
+                        # Pass the cached tools to the manager
+                        manager_for_call = MCPManager(server_configs, tool_cache=st.session_state.discovered_tools)
+                    except Exception as e:
+                        st.error(f"Failed to load MCP config for tool call: {e}")
+                        # Handle this gracefully, maybe by breaking the loop
+                        break
+
                     # Execute all unique requested tools
                     tool_results = []
                     for call in unique_tool_calls:
@@ -1319,7 +1304,7 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                             try:
                                 args = json.loads(call["function"]["arguments"])
                                 loop = get_or_create_eventloop()
-                                response = loop.run_until_complete(st.session_state.mcp_manager.call_tool(function_name, args))
+                                response = loop.run_until_complete(manager_for_call.call_tool(function_name, args))
                                 print(f"Tool '{function_name}' response: ", response)
                                 tool_results.append({"role": "tool", "tool_call_id": tool_id, "name": function_name, "content": str(response)})
                             except Exception as e:
@@ -1328,16 +1313,12 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                                 st.error(error_message, icon="🚨")
                                 tool_results.append({"role": "tool", "tool_call_id": tool_id, "name": function_name, "content": error_message})
 
-                    # Add all tool results to the history
                     st.session_state.messages.extend(tool_results)
-                    # ...existing code...
-                    # Continue the 'while True' loop to call the model again with the new tool results
                     continue
                 
                 else:
-                    # The model has provided its final answer (no more tool calls)
                     full_response_raw = current_turn_content
-                    break # Exit the 'while True' loop to finalize the response
+                    break
 
             # --- Finalize Display and Storage ---
             final_thoughts, final_display_text = full_response_raw.split("</think>", 1) if "</think>" in full_response_raw else (None, full_response_raw)
@@ -1353,7 +1334,6 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
             full_response_raw = f"_Error: An unexpected error occurred: {e}_"
         finally:
             spinner.end() # Ensure spinner is always closed
-            # Store the final, complete message from the assistant
             if full_response_raw:
                 st.session_state.messages.append({"role": "assistant", "content": full_response_raw})
             st.session_state.chat_messages.append({"role": "assistant", "content": full_response_raw})
