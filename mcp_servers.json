@@ -3,7 +3,7 @@
     "web-search": {
       "command": "node",
       "args": [
-        "C:\\Users\\Laptop\\Downloads\\MCP\\web-search-mcp-v0.2.2\\dist\\index.js"
+        "C:\\Users\\kryzo\\Documents\\MCP\\web-search-mcp-v0.2.2\\dist\\index.js"
       ]
     },
     "time": {
@@ -16,13 +16,14 @@
     "filesystem": {
       "command": "mcp-filesystem-server",
       "args": [
-        "C:\\Users\\Laptop\\Desktop"
+        "C:\\Users\\kryzo\\Desktop",
+        "C:\\Users\\kryzo\\Downloads"
       ]
     },
     "discord-webhook": {
       "command": "node",
       "args": [
-        "C:\\Users\\Laptop\\Downloads\\MCP\\mcp-server-discord-webhook\\build\\index.js"
+        "C:\\Users\\kryzo\\Documents\\MCP\\mcp-server-discord-webhook\\build\\index.js"
       ],
       "env": {
         "DISCORD_WEBHOOK_URL": "https://discord.com/api/webhooks/1382720226239578163/SEabxCti7MT_tWAP2Ctr4eEEJPbCTULXCiUiSO361U09SmaKg3Q5iWYxB2hCJSLG1db7"
@@ -34,24 +35,14 @@
     "datagovmy": {
       "command": "python",
       "args": [
-        "C:\\Users\\Laptop\\Downloads\\MCP\\datagovmy\\datagovmy.py"
+        "C:\\Users\\kryzo\\Documents\\MCP\\datagovmy\\datagovmy.py"
       ]
     },
     "scheduler": {
       "command": "python",
       "args": [
-        "C:\\Users\\Laptop\\Downloads\\MCP\\scheduler\\scheduler_api.py"
+        "C:\\Users\\kryzo\\Documents\\MCP\\scheduler\\scheduler_api.py"
       ]
-    },
-    "ntfy-me-mcp": {
-      "command": "npx",
-      "args": [
-        "ntfy-me-mcp"
-      ],
-      "env": {
-        "NTFY_TOPIC": "ai_alerts",
-        "NTFY_URL": "https://ntfy.f0x.gay"
-      }
     }
   }
 }

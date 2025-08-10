@@ -1,3 +1,5 @@
 chat_history.db
 test/
 __pycache__/
+mcp_servers-example.json
+mcp_servers.json
