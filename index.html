@@ -5,133 +5,145 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Task Scheduler Manager</title>
     <style>
+        :root {
+            --bg-color: #f4f7f9;
+            --main-color: #ffffff;
+            --text-color: #333;
+            --light-text-color: #6c757d;
+            --border-color: #e0e5e9;
+            --primary-color: #007bff;
+            --primary-hover: #0069d9;
+            --danger-color: #dc3545;
+            --danger-hover: #c82333;
+            --warning-color: #ffc107;
+            --warning-hover: #e0a800;
+            --success-color: #28a745;
+            --success-hover: #218838;
+            --secondary-color: #6c757d;
+            --secondary-hover: #5a6268;
+            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            --shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --border-radius: 8px;
+        }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-family: var(--font-family);
             margin: 0;
             padding: 2rem;
-            background-color: #f8f9fa;
-            color: #212529;
-        }
-        h1, h2 {
-            color: #343a40;
+            background-color: var(--bg-color);
+            color: var(--text-color);
         }
         #app {
             max-width: 900px;
             margin: 0 auto;
-            background-color: #fff;
-            padding: 2rem;
-            border-radius: 8px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
         }
-        .task-form {
-            display: none;
-            margin-top: 1.5rem;
-            margin-bottom: 2rem;
+        h1, h2 {
+            color: var(--text-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+        .content-section {
+            background-color: var(--main-color);
             padding: 1.5rem;
-            border: 1px solid #dee2e6;
-            border-radius: 6px;
-            background-color: #fdfdfd;
-        }
-        .task-form.active {
-            display: block;
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            margin-bottom: 2rem;
         }
         .task-list {
             list-style: none;
             padding: 0;
-            margin-top: 2rem;
+            margin: 0;
         }
-        .task-item {
+        .task-item, .running-task-item {
             display: grid;
             grid-template-columns: 1fr auto;
             gap: 1rem;
             padding: 1rem;
-            border-bottom: 1px solid #e9ecef;
+            border-bottom: 1px solid var(--border-color);
             align-items: center;
         }
-        .task-item:last-child {
-            border-bottom: none;
-        }
-        .task-item .details {
-            flex-grow: 1;
-            word-break: break-word;
-        }
-        .task-item .objective {
-            color: #6c757d;
-            font-size: 0.9em;
+        .task-item:last-child { border-bottom: none; }
+        .details { word-break: break-word; }
+        .details strong { font-size: 0.9em; color: var(--light-text-color); }
+        .objective {
+            color: var(--text-color);
             margin-top: 0.5rem;
-            max-width: 60ch;
+            max-width: 65ch;
         }
-        .task-item .actions {
-            display: flex;
-            gap: 0.5rem;
-            flex-shrink: 0;
+        .running-task-item .objective::before {
+            content: '⏳';
+            margin-right: 0.5em;
         }
+        .actions { display: flex; gap: 0.5rem; }
         button {
             padding: 0.5rem 1rem;
-            border: 1px solid transparent;
+            border: none;
             border-radius: 4px;
             cursor: pointer;
             font-size: 0.9rem;
             font-weight: 500;
             transition: all 0.2s ease-in-out;
-        }
-        .primary-btn {
-            background-color: #007bff;
             color: white;
         }
-        .primary-btn:hover {
-            background-color: #0069d9;
+        .primary-btn { background-color: var(--primary-color); }
+        .primary-btn:hover { background-color: var(--primary-hover); }
+        .delete-btn { background-color: var(--danger-color); }
+        .delete-btn:hover { background-color: var(--danger-hover); }
+        .edit-btn { background-color: var(--warning-color); color: var(--text-color); }
+        .edit-btn:hover { background-color: var(--warning-hover); }
+        .cancel-btn { background-color: var(--secondary-color); }
+        .cancel-btn:hover { background-color: var(--secondary-hover); }
+        .success-btn { background-color: var(--success-color); }
+        .success-btn:hover { background-color: var(--success-hover); }
+
+        .task-form {
+            display: none;
         }
-        .delete-btn {
-            background-color: #dc3545;
-            color: white;
-        }
-        .delete-btn:hover {
-            background-color: #c82333;
-        }
-        .edit-btn {
-            background-color: #ffc107;
-            color: #212529;
-        }
-        .edit-btn:hover {
-            background-color: #e0a800;
-        }
-        .cancel-btn {
-            background-color: #6c757d;
-            color: white;
-        }
-        .cancel-btn:hover {
-            background-color: #5a6268;
+        .task-form.active {
+            display: block;
         }
         input, select, textarea {
             width: 100%;
             padding: 0.75rem;
             margin-bottom: 1rem;
-            border: 1px solid #ced4da;
+            border: 1px solid var(--border-color);
             border-radius: 4px;
             box-sizing: border-box;
             background-color: #fff;
             font-size: 1rem;
+        }
+        textarea {
+            font-family: var(--font-family);
+            min-height: 100px;
+            resize: vertical;
         }
         label {
             display: block;
             margin-bottom: 0.5rem;
             font-weight: 500;
         }
-        .form-row {
-            display: flex;
-            gap: 1rem;
+        .form-row { display: flex; gap: 1rem; }
+        .form-row > div { flex: 1; }
+        .hidden { display: none; }
+        .form-actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
+        .placeholder-info { font-size: 0.8em; color: var(--light-text-color); margin-top: -0.8rem; margin-bottom: 1rem; }
+        .empty-list-msg { padding: 1rem; text-align: center; color: var(--light-text-color); }
+        
+        #reminders-saved-status {
+            color: var(--success-color);
+            opacity: 0;
+            transition: opacity 0.5s;
+            margin-left: 1rem;
+            font-weight: 500;
         }
-        .form-row > div {
-            flex: 1;
-        }
-        .hidden {
-            display: none;
-        }
-        .form-actions {
-            display: flex;
-            gap: 0.5rem;
-            margin-top: 1rem;
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            body { padding: 1rem; }
+            h1 { font-size: 1.8rem; }
+            .form-row { flex-direction: column; gap: 0; }
+            .task-item, .running-task-item { grid-template-columns: 1fr; gap: 0.8rem; }
+            .actions { justify-self: start; }
         }
     </style>
 </head>
@@ -139,243 +151,326 @@
 
     <div id="app">
         <h1>Task Scheduler</h1>
-        <button id="new-task-btn" class="primary-btn">Create New Task</button>
 
-        <div id="task-form" class="task-form">
-            <h2 id="form-title">Create Task</h2>
-            <form id="schedule-form">
-                <input type="hidden" id="task-id">
-                
-                <label for="objective">Objective</label>
-                <textarea id="objective" name="objective" rows="4" placeholder="e.g., Check the AI subreddit and summarize the top post." required></textarea>
+        <div class="content-section">
+            <button id="new-task-btn" class="primary-btn">Create New Task</button>
+            <div id="task-form" class="task-form">
+                <h2 id="form-title">Create Task</h2>
+                <form id="schedule-form">
+                    <input type="hidden" id="task-id">
+                    
+                    <label for="objective">Objective</label>
+                    <textarea id="objective" name="objective" rows="4" placeholder="e.g., Check the AI subreddit and summarize the top post." required></textarea>
+                    <p class="placeholder-info">You can use <code>%reminders%</code> to insert your saved reminders into the objective.</p>
 
-                <div class="form-row">
-                    <div>
-                        <label for="schedule-type">Schedule Type</label>
-                        <select id="schedule-type" name="schedule_type" required>
-                            <option value="once">Once</option>
-                            <option value="hourly">Hourly</option>
-                            <option value="daily">Daily</option>
-                            <option value="weekly">Weekly</option>
-                            <option value="monthly">Monthly</option>
-                        </select>
+                    <div class="form-row">
+                        <div>
+                            <label for="schedule-type">Schedule Type</label>
+                            <select id="schedule-type" name="schedule_type" required>
+                                <option value="once">Once</option>
+                                <option value="hourly">Hourly</option>
+                                <option value="daily">Daily</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="monthly">Monthly</option>
+                            </select>
+                        </div>
+                        <div id="time-fields">
+                            <label for="time">Time (HH:MM, 24-hour)</label>
+                            <input type="text" id="time" name="time" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$" placeholder="e.g., 14:30">
+                        </div>
                     </div>
-                    <div id="time-fields">
-                        <label for="time">Time (HH:MM, 24-hour)</label>
-                        <input type="text" id="time" name="time" pattern="^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$" placeholder="e.g., 14:30">
-                    </div>
-                </div>
 
-                <div class="form-row">
-                    <div id="day-of-week-fields" class="hidden">
-                        <label for="day-of-week">Day of the Week</label>
-                        <select id="day-of-week" name="day_of_week">
-                            <option value="mon">Monday</option>
-                            <option value="tue">Tuesday</option>
-                            <option value="wed">Wednesday</option>
-                            <option value="thu">Thursday</option>
-                            <option value="fri">Friday</option>
-                            <option value="sat">Saturday</option>
-                            <option value="sun">Sunday</option>
-                        </select>
+                    <div class="form-row">
+                        <div id="day-of-week-fields" class="hidden">
+                            <label for="day-of-week">Day of the Week</label>
+                            <select id="day-of-week" name="day_of_week">
+                                <option value="mon">Monday</option><option value="tue">Tuesday</option><option value="wed">Wednesday</option><option value="thu">Thursday</option><option value="fri">Friday</option><option value="sat">Saturday</option><option value="sun">Sunday</option>
+                            </select>
+                        </div>
+                        <div id="day-of-month-fields" class="hidden">
+                            <label for="day">Day of the Month (1-31)</label>
+                            <input type="number" id="day" name="day" min="1" max="31">
+                        </div>
                     </div>
-                    <div id="day-of-month-fields" class="hidden">
-                        <label for="day">Day of the Month (1-31)</label>
-                        <input type="number" id="day" name="day" min="1" max="31">
+                    
+                    <div class="form-actions">
+                        <button type="submit" class="primary-btn">Save Task</button>
+                        <button type="button" id="cancel-btn" class="cancel-btn">Cancel</button>
                     </div>
-                </div>
-                
-                <div class="form-actions">
-                    <button type="submit" class="primary-btn">Save Task</button>
-                    <button type="button" id="cancel-btn" class="cancel-btn">Cancel</button>
-                </div>
-            </form>
+                </form>
+            </div>
+        </div>
+        
+        <div class="content-section">
+            <h2>Currently Running Tasks</h2>
+            <ul id="running-task-list" class="task-list">
+                <!-- Running tasks dynamically injected here -->
+            </ul>
+        </div>
+        
+        <div class="content-section">
+            <h2>Scheduled Tasks</h2>
+            <ul id="task-list" class="task-list">
+                <!-- Scheduled tasks dynamically injected here -->
+            </ul>
+        </div>
+        
+        <div class="content-section">
+            <h2>My Reminders</h2>
+            <textarea id="reminders-text" placeholder="Add any notes, links, or context you want the AI to remember. Use %reminders% in an objective to include this text."></textarea>
+            <button id="save-reminders-btn" class="success-btn">Save Reminders</button>
+            <span id="reminders-saved-status">Saved!</span>
         </div>
 
-        <h2>Current Tasks</h2>
-        <ul id="task-list" class="task-list">
-            <!-- Tasks dynamically injected here -->
-        </ul>
     </div>
 
 <script>
-        const apiUrl = 'http://100.123.16.99:8001';
+    const apiUrl = 'http://100.123.16.99:8001';
 
-        // Form elements
-        const taskList = document.getElementById('task-list');
-        const taskForm = document.getElementById('task-form');
-        const newTaskBtn = document.getElementById('new-task-btn');
-        const cancelBtn = document.getElementById('cancel-btn');
-        const scheduleForm = document.getElementById('schedule-form');
-        const formTitle = document.getElementById('form-title');
-        const taskIdInput = document.getElementById('task-id');
-        
-        // Form fields
-        const objectiveInput = document.getElementById('objective');
-        const scheduleTypeSelect = document.getElementById('schedule-type');
-        const timeInput = document.getElementById('time');
-        const dayOfWeekSelect = document.getElementById('day-of-week');
-        const dayInput = document.getElementById('day');
-        
-        // Field containers
-        const timeFields = document.getElementById('time-fields');
-        const dayOfWeekFields = document.getElementById('day-of-week-fields');
-        const dayOfMonthFields = document.getElementById('day-of-month-fields');
+    // UI Elements
+    const elements = {
+        taskList: document.getElementById('task-list'),
+        runningTaskList: document.getElementById('running-task-list'),
+        taskForm: document.getElementById('task-form'),
+        newTaskBtn: document.getElementById('new-task-btn'),
+        cancelBtn: document.getElementById('cancel-btn'),
+        scheduleForm: document.getElementById('schedule-form'),
+        formTitle: document.getElementById('form-title'),
+        taskIdInput: document.getElementById('task-id'),
+        objectiveInput: document.getElementById('objective'),
+        scheduleTypeSelect: document.getElementById('schedule-type'),
+        timeInput: document.getElementById('time'),
+        dayOfWeekSelect: document.getElementById('day-of-week'),
+        dayInput: document.getElementById('day'),
+        timeFields: document.getElementById('time-fields'),
+        dayOfWeekFields: document.getElementById('day-of-week-fields'),
+        dayOfMonthFields: document.getElementById('day-of-month-fields'),
+        remindersText: document.getElementById('reminders-text'),
+        saveRemindersBtn: document.getElementById('save-reminders-btn'),
+        remindersSavedStatus: document.getElementById('reminders-saved-status')
+    };
 
-        function updateFormVisibility() {
-            const type = scheduleTypeSelect.value;
-            timeFields.classList.toggle('hidden', type === 'hourly'); // Hide time for hourly, as it runs every hour
-            dayOfWeekFields.classList.toggle('hidden', type !== 'weekly');
-            dayOfMonthFields.classList.toggle('hidden', type !== 'monthly');
+    const renderEmptyMessage = (listElement, message) => {
+        listElement.innerHTML = `<li class="empty-list-msg">${message}</li>`;
+    };
+
+    const getScheduledTasks = async () => {
+        try {
+            const response = await fetch(`${apiUrl}/tasks`);
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const tasks = await response.json();
+            elements.taskList.innerHTML = '';
+            if (tasks.length === 0) {
+                renderEmptyMessage(elements.taskList, 'No tasks are currently scheduled.');
+                return;
+            }
+            tasks.forEach(task => {
+                const li = document.createElement('li');
+                li.className = 'task-item';
+                li.innerHTML = `
+                    <div class="details">
+                        <strong>ID:</strong> ${task.id} <br>
+                        <strong>Next Run:</strong> ${task.next_run ? new Date(task.next_run).toLocaleString() : 'N/A'}
+                        <div class="objective">${task.objective || ''}</div>
+                    </div>
+                    <div class="actions">
+                        <button class="edit-btn" data-id="${task.id}">Edit</button>
+                        <button class="delete-btn" data-id="${task.id}">Delete</button>
+                    </div>
+                `;
+                elements.taskList.appendChild(li);
+            });
+        } catch (error) {
+            console.error('Failed to fetch scheduled tasks:', error);
+            renderEmptyMessage(elements.taskList, 'Error loading scheduled tasks. Is the manager running?');
+        }
+    };
+    
+    const getRunningTasks = async () => {
+        try {
+            const response = await fetch(`${apiUrl}/tasks/running`);
+             if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const tasks = await response.json();
+            elements.runningTaskList.innerHTML = '';
+            if (tasks.length === 0) {
+                renderEmptyMessage(elements.runningTaskList, 'No tasks are currently running.');
+                return;
+            }
+            tasks.forEach(task => {
+                const li = document.createElement('li');
+                li.className = 'running-task-item';
+                li.innerHTML = `
+                    <div class="details">
+                        <strong>ID:</strong> ${task.id}
+                        <div class="objective">${task.objective || ''}</div>
+                    </div>
+                `;
+                elements.runningTaskList.appendChild(li);
+            });
+        } catch (error) {
+            console.error('Failed to fetch running tasks:', error);
+            renderEmptyMessage(elements.runningTaskList, 'Error loading running tasks.');
+        }
+    };
+    
+    const loadReminders = async () => {
+        try {
+            const response = await fetch(`${apiUrl}/reminders`);
+            const data = await response.json();
+            elements.remindersText.value = data.content;
+        } catch(error) {
+            console.error('Failed to load reminders:', error);
+        }
+    };
+
+    const saveReminders = async () => {
+        try {
+            const response = await fetch(`${apiUrl}/reminders`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content: elements.remindersText.value })
+            });
+            if (response.ok) {
+                elements.remindersSavedStatus.style.opacity = '1';
+                setTimeout(() => { elements.remindersSavedStatus.style.opacity = '0'; }, 2000);
+            } else {
+                alert('Failed to save reminders.');
+            }
+        } catch(error) {
+            console.error('Failed to save reminders:', error);
+            alert('An error occurred while saving reminders.');
+        }
+    };
+
+    const updateFormVisibility = () => {
+        const type = elements.scheduleTypeSelect.value;
+        elements.timeFields.classList.toggle('hidden', type === 'hourly');
+        elements.dayOfWeekFields.classList.toggle('hidden', type !== 'weekly');
+        elements.dayOfMonthFields.classList.toggle('hidden', type !== 'monthly');
+    };
+
+    const resetAndHideForm = () => {
+        elements.scheduleForm.reset();
+        elements.taskIdInput.value = '';
+        elements.taskForm.classList.remove('active');
+        elements.newTaskBtn.style.display = 'block';
+    };
+
+    // Event Listeners
+    elements.newTaskBtn.addEventListener('click', () => {
+        resetAndHideForm();
+        elements.formTitle.textContent = 'Create New Task';
+        elements.taskForm.classList.add('active');
+        elements.newTaskBtn.style.display = 'none';
+        updateFormVisibility();
+    });
+
+    elements.cancelBtn.addEventListener('click', resetAndHideForm);
+    elements.scheduleTypeSelect.addEventListener('change', updateFormVisibility);
+    elements.saveRemindersBtn.addEventListener('click', saveReminders);
+    
+    elements.scheduleForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const taskId = elements.taskIdInput.value;
+        const isEditing = !!taskId;
+
+        const schedule_params = {
+            trigger: elements.scheduleTypeSelect.value,
+            hour: null, minute: null, day: null, day_of_week: null
+        };
+
+        if (elements.timeInput.value) {
+            const [hour, minute] = elements.timeInput.value.split(':').map(Number);
+            schedule_params.hour = hour;
+            schedule_params.minute = minute;
+        }
+        if (elements.scheduleTypeSelect.value === 'weekly') {
+            schedule_params.day_of_week = elements.dayOfWeekSelect.value;
+        }
+        if (elements.scheduleTypeSelect.value === 'monthly' && elements.dayInput.value) {
+            schedule_params.day = parseInt(elements.dayInput.value, 10);
         }
 
-        scheduleTypeSelect.addEventListener('change', updateFormVisibility);
+        const payload = {
+            schedule_params: schedule_params,
+            task_details: {
+                objective: elements.objectiveInput.value,
+                model_endpoint: "http://100.123.16.99:5000/v1", // Hardcoded as per original
+                model_name: "gpt-4",
+                api_key: "fox",
+            }
+        };
+        
+        try {
+            const url = isEditing ? `${apiUrl}/task/${taskId}` : `${apiUrl}/schedule`;
+            const method = isEditing ? 'PUT' : 'POST';
+            const response = await fetch(url, {
+                method: method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
 
-        async function getTasks() {
-            try {
-                const response = await fetch(`${apiUrl}/tasks`);
-                const tasks = await response.json();
-                taskList.innerHTML = '';
-                if (tasks.length === 0) {
-                    taskList.innerHTML = '<li><p>No tasks are currently scheduled.</p></li>';
-                    return;
-                }
-                tasks.forEach(task => {
-                    const li = document.createElement('li');
-                    li.className = 'task-item';
-                    li.innerHTML = `
-                        <div class="details">
-                            <strong>ID:</strong> ${task.id} <br>
-                            <strong>Next Run:</strong> ${task.next_run ? new Date(task.next_run).toLocaleString() : 'N/A'}
-                            <div class="objective">${task.objective || ''}</div>
-                        </div>
-                        <div class="actions">
-                            <button class="edit-btn" data-id="${task.id}">Edit</button>
-                            <button class="delete-btn" data-id="${task.id}">Delete</button>
-                        </div>
-                    `;
-                    taskList.appendChild(li);
-                });
-            } catch (error) {
-                console.error('Failed to fetch tasks:', error);
-                taskList.innerHTML = '<li><p>Error loading tasks. Is the manager running?</p></li>';
+            if (response.ok) {
+                getScheduledTasks();
+                resetAndHideForm();
+            } else {
+                const error = await response.json();
+                alert(`Error: ${error.message}`);
+            }
+        } catch (error) {
+            console.error('Failed to save task:', error);
+            alert('Failed to save task. Check the console for details.');
+        }
+    });
+
+    elements.taskList.addEventListener('click', async (e) => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        
+        const taskId = button.dataset.id;
+        if (!taskId) return;
+
+        if (button.classList.contains('delete-btn')) {
+            if (confirm(`Are you sure you want to delete task ${taskId}?`)) {
+                await fetch(`${apiUrl}/task/${taskId}`, { method: 'DELETE' });
+                getScheduledTasks();
             }
         }
         
-        function resetAndHideForm() {
-            scheduleForm.reset();
-            taskIdInput.value = '';
-            taskForm.classList.remove('active');
-        }
+        if (button.classList.contains('edit-btn')) {
+            const response = await fetch(`${apiUrl}/task/${taskId}`);
+            const task = await response.json();
+            
+            elements.formTitle.textContent = `Edit Task: ${taskId}`;
+            elements.taskIdInput.value = taskId;
+            elements.objectiveInput.value = task.task_details.objective;
+            
+            const params = task.schedule_params;
+            elements.scheduleTypeSelect.value = params.trigger;
+            if(params.hour !== null && params.minute !== null){
+                elements.timeInput.value = `${String(params.hour).padStart(2, '0')}:${String(params.minute).padStart(2, '0')}`;
+            } else {
+                elements.timeInput.value = '';
+            }
+            elements.dayOfWeekSelect.value = params.day_of_week || 'mon';
+            elements.dayInput.value = params.day || '';
 
-        newTaskBtn.addEventListener('click', () => {
-            resetAndHideForm();
-            formTitle.textContent = 'Create New Task';
-            taskForm.classList.add('active');
             updateFormVisibility();
-        });
+            elements.taskForm.classList.add('active');
+            elements.newTaskBtn.style.display = 'none';
+            elements.taskForm.scrollIntoView({ behavior: 'smooth' });
+        }
+    });
 
-        cancelBtn.addEventListener('click', resetAndHideForm);
-
-        scheduleForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const taskId = taskIdInput.value;
-            const isEditing = !!taskId;
-
-            // Build a clean, simple payload. The backend will handle the logic.
-            const schedule_params = {
-                trigger: scheduleTypeSelect.value, // 'once', 'daily', etc.
-                hour: null, minute: null, day: null, day_of_week: null
-            };
-
-            if (timeInput.value) {
-                const [hour, minute] = timeInput.value.split(':').map(Number);
-                schedule_params.hour = hour;
-                schedule_params.minute = minute;
-            }
-            if (scheduleTypeSelect.value === 'weekly') {
-                schedule_params.day_of_week = dayOfWeekSelect.value;
-            }
-            if (scheduleTypeSelect.value === 'monthly' && dayInput.value) {
-                schedule_params.day = parseInt(dayInput.value, 10);
-            }
-
-            const payload = {
-                schedule_params: schedule_params,
-                task_details: {
-                    objective: objectiveInput.value,
-                    model_endpoint: "http://100.123.16.99:5000/v1",
-                    model_name: "gpt-4",
-                    api_key: "fox",
-                }
-            };
-            
-            try {
-                const url = isEditing ? `${apiUrl}/task/${taskId}` : `${apiUrl}/schedule`;
-                const method = isEditing ? 'PUT' : 'POST';
-
-                const response = await fetch(url, {
-                    method: method,
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                if (response.ok) {
-                    getTasks();
-                    resetAndHideForm();
-                } else {
-                    const error = await response.json();
-                    alert(`Error: ${error.message}`);
-                }
-            } catch (error) {
-                console.error('Failed to save task:', error);
-                alert('Failed to save task. Check the console for details.');
-            }
-        });
-
-        taskList.addEventListener('click', async (e) => {
-            const button = e.target.closest('button');
-            if (!button) return;
-            
-            const taskId = button.dataset.id;
-            if (!taskId) return;
-
-            if (button.classList.contains('delete-btn')) {
-                if (confirm(`Are you sure you want to delete task ${taskId}?`)) {
-                    await fetch(`${apiUrl}/task/${taskId}`, { method: 'DELETE' });
-                    getTasks();
-                }
-            }
-            
-            if (button.classList.contains('edit-btn')) {
-                const response = await fetch(`${apiUrl}/task/${taskId}`);
-                const task = await response.json();
-                
-                formTitle.textContent = `Edit Task: ${taskId}`;
-                taskIdInput.value = taskId;
-                
-                objectiveInput.value = task.task_details.objective;
-                const params = task.schedule_params;
-                
-                scheduleTypeSelect.value = params.trigger;
-                
-                if(params.hour !== null && params.minute !== null){
-                    timeInput.value = `${String(params.hour).padStart(2, '0')}:${String(params.minute).padStart(2, '0')}`;
-                } else {
-                    timeInput.value = '';
-                }
-                
-                dayOfWeekSelect.value = params.day_of_week || 'mon';
-                dayInput.value = params.day || '';
-
-                updateFormVisibility();
-                taskForm.classList.add('active');
-                taskForm.scrollIntoView({ behavior: 'smooth' });
-            }
-        });
-
-        // Initial load
-        getTasks();
-    </script>
+    // Initial Load & Auto-Refresh
+    const refreshAllData = () => {
+        getScheduledTasks();
+        getRunningTasks();
+    };
+    
+    loadReminders();
+    refreshAllData();
+    setInterval(refreshAllData, 5000); // Refresh data every 5 seconds
+</script>
 </body>
 </html>
