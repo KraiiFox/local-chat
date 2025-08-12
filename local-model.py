@@ -495,8 +495,14 @@ def model_call(client, messages, stream=True, available_tools=None):
                                 current_tool_info["function"]["arguments"] += tool_call_chunk.function.arguments
 
                 if chunk.choices[0].finish_reason == "tool_calls":
-                    print("Tool calls requested by model (stream):", accumulated_tool_calls)
-                    yield {"type": "tool_calls", "calls": accumulated_tool_calls}
+                    # Filter out empty tool calls (no function name)
+                    filtered_tool_calls = [
+                        call for call in accumulated_tool_calls
+                        if call.get("function", {}).get("name")
+                    ]
+                    print("Tool calls requested by model (stream):", filtered_tool_calls)
+                    if filtered_tool_calls:
+                        yield {"type": "tool_calls", "calls": filtered_tool_calls}
                     accumulated_tool_calls = [] # Reset
 
                 if chunk.choices[0].finish_reason not in [None, "tool_calls", "stop"]:
@@ -505,8 +511,13 @@ def model_call(client, messages, stream=True, available_tools=None):
                     break
 
             if accumulated_tool_calls: # Handle potential trailing tool calls
-                print("Tool calls detected at end of stream:", accumulated_tool_calls)
-                yield {"type": "tool_calls", "calls": accumulated_tool_calls}
+                filtered_tool_calls = [
+                    call for call in accumulated_tool_calls
+                    if call.get("function", {}).get("name")
+                ]
+                print("Tool calls detected at end of stream:", filtered_tool_calls)
+                if filtered_tool_calls:
+                    yield {"type": "tool_calls", "calls": filtered_tool_calls}
 
         else: # Non-streaming Logic
                     print(completion)
