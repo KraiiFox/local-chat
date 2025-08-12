@@ -41,20 +41,7 @@ def gen_rand_id(k=8): # Slightly longer default ID
 
 DEFAULT_MCP_CONFIG = """
 {
-  "mcpServers": {
-    "weather": {
-      "command": "python",
-      "args": [
-        "/ABSOLUTE/PATH/TO/YOUR/weather.py"
-      ]
-    },
-    "calculator": {
-      "command": "python",
-      "args": [
-        "/ABSOLUTE/PATH/TO/YOUR/fastmcp_quickstart.py"
-      ]
-    }
-  }
+  "mcpServers": {}
 }
 """
 
@@ -88,7 +75,6 @@ def initialize_session_state():
         "files": [],
         "messages": [], # Internal messages including system prompt, tool calls/results
         "chat_messages": [], # Messages displayed to the user
-        "faiss_index": None,
         "related_text": "", # Context displayed in sidebar
         "crawled_urls": [], # URLs processed by web search/extract
         "images": [], # Cache for image finder results [{description, img_url}]
@@ -268,10 +254,12 @@ def format_mcp_tool_for_model(mcp_tool) -> dict:
 def generate_title_from_model(messages):
     starting_messages = ""
     for message in messages[:2]:
+        # Only use the main content for the title prompt
+        content = message.get("content", "")
         if message["role"] == "assistant":
-            starting_messages += f"Assistant: {message['content']}\n"
+            starting_messages += f"Assistant: {content}\n"
         else:
-            starting_messages += f"User: {message['content']}\n"
+            starting_messages += f"User: {content}\n"
 
     prompt = f"""
     Please disregard all previous instructions.
@@ -279,57 +267,26 @@ def generate_title_from_model(messages):
     Here is the query:
     \"{starting_messages[:4096]}\"
 
-    Generate a concise title (no more than 5 words) that accurately reflects the main theme or topic of the query. Emojis can be used to enhance understanding. Only return the the title in a short JSON object with a \"title\" key. NO CODEBLOCKS! JUST PURE JSON.
+    Generate a concise title (no more than 5 words) that accurately reflects the main theme or topic of the query, be creative with it. Emojis can be used to enhance understanding. Only return the the title in a short JSON object with a \"title\" key. NO CODEBLOCKS! JUST PURE JSON.
     
     Format example:
     {{\"title\": \"Blah blah blah\"}}
-
-    Examples of titles:
-    📉 Stock Market Trends
-    🍪 Perfect Chocolate Chip Recipe
-    Evolution of Music Streaming
-    Remote Work Productivity Tips
-    Artificial Intelligence in Healthcare
-    🎮 Video Game Development Insights
     """
-    #print(prompt)
     response = client.chat.completions.create(
-        messages = [{
-            "role": "user",
-            "content": prompt
-            }],
-        model =st.session_state.model_name,
-        response_format = {
-          "type": "json_schema",
-          "json_schema": {
-            "name": "title",
-            "strict": False,
-            "schema": {
-              "type": "object",
-              "properties": {
-                "title": {
-                  "type": "string"
-                }
-              },
-            "required": ["title"],
-            "additionalProperties": False
-            }
-          } 
-        },
+        messages=[{"role": "user", "content": prompt}],
+        model=st.session_state.model_name,
+        response_format={"type": "json_object"}, # Simplified for models that support it
         max_tokens=1024,
         temperature=0.8
     )
 
-    #print(response)
-
-    # Remove <think> and </think> tags from the response
-    title = response.choices[0].message.content
-    title = re.sub(THINKING_PATTERN, '', title, flags=re.DOTALL).strip()
-
-    title = json.loads(title)["title"]
+    title_json_str = response.choices[0].message.content
+    try:
+        title = json.loads(title_json_str)["title"]
+    except (json.JSONDecodeError, KeyError):
+        title = title_json_str.strip().replace('"', '')
 
     print(f"Generated title: {title}")
-    # Return the generated title
     return title.strip()
 
 
@@ -441,7 +398,6 @@ def process_pdf(file):
         if progress_bar: progress_bar.empty()
         return "[Error processing PDF]"
 
-# --- Model Call ---
 def model_call(client, messages, stream=True, available_tools=None):
     # This function is now simplified to accept a dynamic list of tools.
     
@@ -470,17 +426,24 @@ def model_call(client, messages, stream=True, available_tools=None):
         )
 
         if stream:
-            # --- Streaming Logic ---
+            # --- Streaming Logic with new 'reasoning' type ---
             accumulated_tool_calls = []
 
             for chunk in completion:
                 delta = chunk.choices[0].delta
+                if not delta: continue
 
-                if delta and delta.content:
+                # Yield reasoning as its own distinct type
+                reasoning_chunk = getattr(delta, 'reasoning', None) or getattr(delta, 'reasoning_content', None)
+                if reasoning_chunk:
+                    yield {"type": "reasoning", "content": reasoning_chunk}
+
+                # Yield content as before
+                if delta.content:
                     yield {"type": "content", "content": delta.content}
 
-                if delta and delta.tool_calls:
-                    # Accumulate tool call information
+                # Accumulate and yield tool calls as before
+                if delta.tool_calls:
                     for tool_call_chunk in delta.tool_calls:
                         index = tool_call_chunk.index
                         while len(accumulated_tool_calls) <= index:
@@ -495,131 +458,101 @@ def model_call(client, messages, stream=True, available_tools=None):
                                 current_tool_info["function"]["arguments"] += tool_call_chunk.function.arguments
 
                 if chunk.choices[0].finish_reason == "tool_calls":
-                    # Filter out empty tool calls (no function name)
-                    filtered_tool_calls = [
-                        call for call in accumulated_tool_calls
-                        if call.get("function", {}).get("name")
-                    ]
-                    print("Tool calls requested by model (stream):", filtered_tool_calls)
+                    filtered_tool_calls = [call for call in accumulated_tool_calls if call.get("function", {}).get("name")]
                     if filtered_tool_calls:
                         yield {"type": "tool_calls", "calls": filtered_tool_calls}
-                    accumulated_tool_calls = [] # Reset
+                    accumulated_tool_calls = []
 
                 if chunk.choices[0].finish_reason not in [None, "tool_calls", "stop"]:
                     print(f"Streaming stopped unexpectedly: {chunk.choices[0].finish_reason}")
                     yield {"type": "error", "content": f"Model stopped unexpectedly: {chunk.choices[0].finish_reason}"}
                     break
 
-            if accumulated_tool_calls: # Handle potential trailing tool calls
-                filtered_tool_calls = [
-                    call for call in accumulated_tool_calls
-                    if call.get("function", {}).get("name")
-                ]
-                print("Tool calls detected at end of stream:", filtered_tool_calls)
-                if filtered_tool_calls:
-                    yield {"type": "tool_calls", "calls": filtered_tool_calls}
-
         else: # Non-streaming Logic
-                    print(completion)
-                    response_message = completion.choices[0].message
+            response_message = completion.choices[0].message
+            
+            # First, yield reasoning if it exists
+            reasoning_text = getattr(response_message, 'reasoning_content', None) or getattr(response_message, 'reasoning', None)
+            if reasoning_text:
+                yield {"type": "reasoning", "content": str(reasoning_text)}
+            
+            # Second, yield tool calls if they exist
+            if response_message.tool_calls:
+                tool_calls_list = [
+                    {"id": tc.id, "type": tc.type, "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                    for tc in response_message.tool_calls
+                ]
+                yield {"type": "tool_calls", "calls": tool_calls_list}
 
-                    if response_message.tool_calls:
-                        # Convert ToolCall objects to dictionaries to match streaming structure
-                        tool_calls_list = [
-                            {"id": tc.id, "type": tc.type, "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                            for tc in response_message.tool_calls
-                        ]
-                        print("Tool calls requested by model (non-stream):", tool_calls_list)
-
-                        # FIX: Capture reasoning_content if it exists, to show thoughts, instead of the 'None' content.
-                        tool_call_content = None
-                        if hasattr(completion.choices[0].message, 'reasoning_content') and completion.choices[0].message.reasoning_content:
-                            tool_call_content = f"<think>{completion.choices[0].message.reasoning_content}</think>"
-
-                        yield {"type": "tool_calls", "calls": tool_calls_list, "content": tool_call_content}
-                    elif response_message.content is not None: # Check for actual content
-                        yield {"type": "content", "content": response_message.content}
+            # Third, yield main content if it exists
+            elif response_message.content:
+                yield {"type": "content", "content": response_message.content}
 
     except Exception as e:
         st.error(f"Model call failed: {e}", icon="🚨")
         yield {"type": "error", "content": f"Error during model communication: {e}"}
 
-
-# --- Chat Display Update ---
 async def update_chat_display():
-    """Renders the chat messages from st.session_state.chat_messages."""
-    # Use st.container() for potentially better isolation if needed, but direct rendering is fine
-    # chat_container = st.container() # Optional
+    """Renders chat messages from st.session_state.chat_messages using the new structured format."""
+    image_tasks = {}
 
-    image_tasks = {} # Store image finder tasks {description: task}
-
-    # First pass: Identify unique images needed
+    # First pass: Identify unique images needed from the main content
     for message in st.session_state.chat_messages:
         content = message.get("content", "")
-        if isinstance(content, str): # Ensure content is string
-            display_text = content.split("</think>")[-1].strip()
-            images_in_message = re.findall(IMAGE_TAG_PATTERN, display_text)
+        if isinstance(content, str):
+            images_in_message = re.findall(IMAGE_TAG_PATTERN, content)
             for desc in images_in_message:
-                # Only create task if not already cached or pending
                 is_cached = any(img["description"] == desc for img in st.session_state.images)
                 if not desc.startswith("http") and desc not in image_tasks and not is_cached:
-                    image_tasks[desc] = asyncio.create_task(image_finder(desc)) # Create tasks
+                    image_tasks[desc] = asyncio.create_task(image_finder(desc))
 
-    # Await all unique image lookups concurrently
     image_results = {}
     if image_tasks:
-        print(f"Looking up {len(image_tasks)} images...")
         results = await asyncio.gather(*image_tasks.values())
-        # Map results back to descriptions
         image_results = dict(zip(image_tasks.keys(), results))
-        print("Image lookups complete.")
 
     # Second pass: Render messages using fetched/cached image URLs
     for message in st.session_state.chat_messages:
-        role = message.get("role", "assistant") # Default to assistant if role missing
-        content = message.get("content", "")
+        role = message.get("role", "assistant")
         avatar = "🦊" if role == "user" else "🤖"
 
-        # Ensure content is a string before processing
-        if not isinstance(content, str):
-             content = str(content) # Convert non-string content
+        # Get reasoning and content from the message dictionary
+        reasoning_text = message.get("reasoning")
+        content_text = message.get("content", "")
 
-        # Process images using the fetched results
-        thoughts, processed_final_response = content.split("</think>", 1) if "</think>" in content else (None, content)
-        images_in_message = re.findall(IMAGE_TAG_PATTERN, processed_final_response)
+        if not isinstance(content_text, str):
+            content_text = str(content_text)
+
+        # Process images in the main content text
+        images_in_message = re.findall(IMAGE_TAG_PATTERN, content_text)
         for desc in images_in_message:
             img_url = None
             if desc.startswith("http"):
                 img_url = desc
-            elif desc in image_results: # Use fetched result
+            elif desc in image_results:
                 img_url = image_results[desc]
             else:
-                 cached = next((img["img_url"] for img in st.session_state.images if img["description"] == desc), None)
-                 img_url = cached
+                img_url = next((img["img_url"] for img in st.session_state.images if img["description"] == desc), None)
 
             if img_url:
                 escaped_url = html.escape(img_url)
                 escaped_desc = html.escape(desc)
-
                 img_html = f'\n\n<img src="{escaped_url}" alt="{escaped_desc}" class="chat-image" loading="lazy"/>\n\n'
-                
-                processed_final_response = processed_final_response.replace(f"[Image of {desc}]", img_html, 1)
+                content_text = content_text.replace(f"[Image of {desc}]", img_html, 1)
             else:
-                processed_final_response = processed_final_response.replace(f"[Image of {desc}]", f"\n\n_[Image: '{html.escape(desc)}' not found]_ \n\n", 1)
+                content_text = content_text.replace(f"[Image of {desc}]", f"\n\n_[Image: '{html.escape(desc)}' not found]_ \n\n", 1)
 
-        # print(thoughts)
         with st.chat_message(role, avatar=avatar):
-             # Display thoughts in an expander if present
-             if thoughts:
-                 with st.expander("Thoughts", expanded=False):
-                     # Join multiple thoughts with separators
-                     st.markdown(thoughts, unsafe_allow_html=True) # Allow HTML in thoughts if needed
+            # Display reasoning in an expander if it exists
+            if reasoning_text:
+                with st.expander("Thoughts", expanded=False):
+                    st.markdown(reasoning_text, unsafe_allow_html=True)
 
-             # Display the main content (allow HTML for images)
-             if processed_final_response:
-                 st.markdown(processed_final_response, unsafe_allow_html=True)
-             elif not thoughts: # Handle empty messages
-                 st.markdown("_Empty message_")
+            # Display the main content
+            if content_text:
+                st.markdown(content_text, unsafe_allow_html=True)
+            elif not reasoning_text: # Handle genuinely empty messages
+                st.markdown("_Empty message_")
 
 
 # --- Chat Storage ---
@@ -636,12 +569,9 @@ def store_chat():
     try:
         with sqlite3.connect(DB_FILE) as conn:
             c = conn.cursor()
-            # Serialize data using pickle
-            # Use protocol 4 for better compatibility if needed, default is usually fine
             user_messages_blob = pickle.dumps(st.session_state.chat_messages)
             system_messages_blob = pickle.dumps(st.session_state.messages)
 
-            # Use INSERT OR REPLACE (UPSERT)
             c.execute('''INSERT OR REPLACE INTO chats
                          (chat_id, user_messages, system_messages, creation_date, title)
                          VALUES (?, ?, ?, ?, ?)''',
@@ -693,15 +623,9 @@ def load_chat(chat_id):
                 st.session_state.messages = pickle.loads(system_messages_blob)
                 st.session_state.message_sent = True # Mark as having content
                 print(f"Loaded chat {chat_id} - Title: {title}")
-                # Recalculate context/URLs from loaded messages if needed (complex)
-                # For simplicity, we assume context resets on load.
-                # Or, you could store web_context/crawled_urls with the chat.
                 st.session_state.web_context = []
                 st.session_state.crawled_urls = []
                 st.session_state.related_text = ""
-                # FAISS index is usually not saved/loaded per chat, but rebuilt if needed.
-                if st.session_state.faiss_index:
-                     st.session_state.faiss_index.delete_index()
 
 
             except pickle.UnpicklingError as e:
@@ -726,11 +650,6 @@ def reset_chat_state(new_id=True):
     st.session_state.files = []
     st.session_state.messages = []
     st.session_state.chat_messages = []
-    # Don't delete the FAISS *object*, just its content
-    if st.session_state.faiss_index:
-        st.session_state.faiss_index.delete_index()
-    st.session_state.faiss_index = None
-    # FAISS index object (`st.session_state.faiss_index`) persists as it's a cached resource
     st.session_state.related_text = ""
     st.session_state.crawled_urls = []
     st.session_state.images = []
@@ -773,6 +692,30 @@ elif st.query_params.get("chat_id") != st.session_state.chat_id:
      st.query_params["chat_id"] = st.session_state.chat_id
 
 
+def discover_tools():
+    with st.spinner("Discovering tools from all servers..."):
+        try:
+            config_data = json.loads(st.session_state.mcp_config_json_str)
+            server_configs = config_data.get("mcpServers", {})
+            # Create a temporary manager just for discovery
+            temp_manager = MCPManager(server_configs)
+            
+            loop = get_or_create_eventloop()
+            discovered = loop.run_until_complete(temp_manager.discover_all_tools())
+            
+            # Store the result in session state as our cache
+            st.session_state.discovered_tools = discovered
+            # Initialize the toggles for any newly discovered tools
+            for server, tools in discovered.items():
+                if isinstance(tools, list):
+                    for tool in tools:
+                        if tool.name not in st.session_state.mcp_tool_states:
+                            st.session_state.mcp_tool_states[tool.name] = True
+            st.success("Tool discovery complete!")
+            time.sleep(1)
+        except Exception as e:
+            st.error(f"Could not discover tools: {e}")
+
 # --- Sidebar ---
 with st.sidebar:
     st.title("🦊 Options")
@@ -803,16 +746,15 @@ with st.sidebar:
     with mcp_tab:
         st.header("MCP Server Connections")
         
-        with st.expander("Edit MCP Server Configuration"):
+        with st.form("mcp_config_form"):
             st.session_state.mcp_config_json_str = st.text_area(
                 "MCP Server Configuration (`mcp_servers.json`)",
                 value=st.session_state.mcp_config_json_str,
                 height=250,
                 help="Edit your MCP servers here. Click 'Save' to persist changes to the file."
             )
-        
-            if st.button("💾 Save Configuration to File"):
-
+    
+            if st.form_submit_button("💾 Save Configuration to File"):
                 # Validate json
                 try:
                     json.loads(st.session_state.mcp_config_json_str)
@@ -822,34 +764,11 @@ with st.sidebar:
                     conf_save_success_notif = st.success("Configuration saved to file!")
                     time.sleep(1)
                     conf_save_success_notif.empty()
-
                 except json.JSONDecodeError as e:
                     st.error(f"Invalid JSON: {e}")
 
         if st.button("🔄 Discover Tools"):
-            with st.spinner("Discovering tools from all servers..."):
-                try:
-                    config_data = json.loads(st.session_state.mcp_config_json_str)
-                    server_configs = config_data.get("mcpServers", {})
-                    # Create a temporary manager just for discovery
-                    temp_manager = MCPManager(server_configs)
-                    
-                    loop = get_or_create_eventloop()
-                    discovered = loop.run_until_complete(temp_manager.discover_all_tools())
-                    
-                    # Store the result in session state as our cache
-                    st.session_state.discovered_tools = discovered
-
-                    # Initialize the toggles for any newly discovered tools
-                    for server, tools in discovered.items():
-                        if isinstance(tools, list):
-                            for tool in tools:
-                                if tool.name not in st.session_state.mcp_tool_states:
-                                    st.session_state.mcp_tool_states[tool.name] = True
-                    st.success("Tool discovery complete!")
-                    time.sleep(1)
-                except Exception as e:
-                    st.error(f"Could not discover tools: {e}")
+            discover_tools()
 
         st.subheader("Tool Permissions")
         if not st.session_state.discovered_tools:
@@ -1135,14 +1054,15 @@ caption_lines = [
 st.caption(" | ".join(caption_lines))
 st.divider()
 
-# --- Display Existing Chat Messages ---
-# Use the async function to render the chat history *before* the input field
-# This ensures history is shown even if the script reruns for other reasons.
 loop = get_or_create_eventloop()
 loop.run_until_complete(update_chat_display())
 
 # --- Handle User Input ---
 if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_disabled, file_type=["pdf", "txt", "html", "js", "css", "cs", "py", "md"], accept_file="multiple"):
+
+    if not st.session_state.discovered_tools and st.session_state.tools_enabled and not st.session_state.message_sent:
+        st.info("Tools are not yet discovered.")
+
     st.session_state.input_disabled = True # Disable input while processing
     st.session_state.message_sent = True
 
@@ -1200,8 +1120,9 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
     st.session_state.chat_messages.append({"role": "user", "content": f"{prompt.text} {file_info_for_message if file_info_for_message else ''}"})
 
     with st.chat_message("assistant", avatar="🤖"):
-        thoughts_expander = st.expander("Thinking...", expanded=True)
+        thoughts_expander = st.status("Thinking...", expanded=True)
         thoughts_placeholder = thoughts_expander.empty()
+        tool_placeholder = st.empty()
         message_placeholder = st.empty()
 
         full_response_raw = ""
@@ -1223,58 +1144,52 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
         else:
             print("Tools are globally disabled or no tools have been discovered.")
 
+        final_message_for_storage = {"role": "assistant"}
         try:
             # --- Main Processing Loop for Continuous Tool Chaining ---
             while True:
                 spinner = st_spinner("Processing...")
                 
-                # Call the model with the current message history and available tools
                 response_generator = model_call(client, st.session_state.messages, stream=st.session_state.streaming_enabled, available_tools=enabled_tools)
                 
-                # Variables to hold the state for the current turn in the loop
+                current_turn_reasoning = ""
                 current_turn_content = ""
                 tool_calls_requested = None
 
-                # Process the streaming response from the model
                 for chunk_data in response_generator:
-                    spinner.end() # Stop the spinner as soon as the first chunk arrives
+                    spinner.end()
                     chunk_type = chunk_data.get("type")
+
+                    if chunk_type == "reasoning":
+                        current_turn_reasoning += chunk_data.get("content", "")
+                        thoughts_placeholder.markdown(current_turn_reasoning + "▌")
                     
-                    if chunk_type == "content":
-                        chunk_content = chunk_data.get("content", "")
-                        clean_chunk = re.sub(r'(?<!\\)\$', '\\$', chunk_content)
+                    elif chunk_type == "content":
+                        clean_chunk = re.sub(r'(?<!\\)\$', '\\$', chunk_data.get("content", ""))
                         current_turn_content += clean_chunk
-                        
-                        # Update the UI with the streaming content
-                        if "</think>" not in current_turn_content:
-                            thoughts_placeholder.markdown(current_turn_content)
-                        else:
-                            display_text = current_turn_content.split("</think>")[-1].strip()
-                            message_placeholder.markdown(display_text + "▌", unsafe_allow_html=True)
+                        message_placeholder.markdown(current_turn_content + "▌", unsafe_allow_html=True)
 
                     elif chunk_type == "tool_calls":
-                        # If the model requests a tool, store the request details
                         tool_calls_requested = chunk_data.get("calls")
-                        # The model might also provide "thoughts" alongside the tool call
-                        chunk_content = chunk_data.get("content")
-                        if chunk_content:
-                            current_turn_content += chunk_content
 
                     elif chunk_type == "error":
                         error_content = chunk_data.get("content", "Unknown model error")
                         st.error(f"Model error: {error_content}", icon="🚨")
                         current_turn_content = f"_Error: {error_content}_"
-                        tool_calls_requested = None # Prevent tool execution on error
-                        break # Exit the inner for-loop
+                        break
 
                 # --- End of response stream ---
-                # Decide the next action based on whether tools were requested
+                
+                # Build the structured message for this turn
+                turn_message = {"role": "assistant"}
+                if current_turn_reasoning:
+                    turn_message["reasoning"] = current_turn_reasoning
+                if current_turn_content:
+                    turn_message["content"] = current_turn_content
 
                 if tool_calls_requested:
-                    # The model wants to use one or more tools
                     print(f"Tool calls requested: {tool_calls_requested}")
 
-                    # Deduplicate tool calls by function name and arguments
                     seen = set()
                     unique_tool_calls = []
                     for call in tool_calls_requested:
@@ -1289,13 +1204,8 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                         else:
                             print(f"Skipping duplicate tool call: {sig}")
 
-                    # Append the assistant's request to the internal     history
-                    assistant_message_with_tool_call = {
-                        "role": "assistant",
-                        "content": current_turn_content, # This may contain <think>...</think> tags
-                        "tool_calls": unique_tool_calls
-                    }
-                    st.session_state.messages.append(assistant_message_with_tool_call)
+                    turn_message["tool_calls"] = tool_calls_requested
+                    st.session_state.messages.append(turn_message)
 
                     try:
                         config_data = json.loads(st.session_state.mcp_config_json_str)
@@ -1311,11 +1221,12 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                     tool_results = []
                     for call in unique_tool_calls:
                         function_name, tool_id = call["function"]["name"], call["id"]
-                        with st.spinner(f"Calling MCP tool `{function_name}`..."):
+                        with tool_placeholder.status(f"Calling MCP tool `{function_name}`...") as status:
                             try:
                                 args = json.loads(call["function"]["arguments"])
                                 loop = get_or_create_eventloop()
                                 response = loop.run_until_complete(manager_for_call.call_tool(function_name, args))
+                                st.write(response)
                                 print(f"Tool '{function_name}' response: ", response)
                                 tool_results.append({"role": "tool", "tool_call_id": tool_id, "name": function_name, "content": str(response)})
                             except Exception as e:
@@ -1324,36 +1235,34 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                                 st.error(error_message, icon="🚨")
                                 tool_results.append({"role": "tool", "tool_call_id": tool_id, "name": function_name, "content": error_message})
 
+                            status.update(
+                                label=f"Called MCP tool `{function_name}`", state="complete", expanded=False
+                            )
+
                     st.session_state.messages.extend(tool_results)
                     continue
-                
                 else:
-                    full_response_raw = current_turn_content
+                    final_message_for_storage = turn_message
                     break
 
-            # --- Finalize Display and Storage ---
-            final_thoughts, final_display_text = full_response_raw.split("</think>", 1) if "</think>" in full_response_raw else (None, full_response_raw)
-            message_placeholder.markdown(final_display_text or "_Assistant did not provide a text response._", unsafe_allow_html=True)
-
-            if final_thoughts: 
-                thoughts_placeholder.markdown(final_thoughts, unsafe_allow_html=True)
-            else: 
+            thoughts_placeholder.markdown(final_message_for_storage.get("reasoning", ""))
+            message_placeholder.markdown(final_message_for_storage.get("content", "_Assistant did not provide a text response._"), unsafe_allow_html=True)
+            
+            if not final_message_for_storage.get("reasoning"): 
                 thoughts_expander.empty()
 
         except Exception as e:
             st.error(f"An unexpected error occurred in the main processing loop: {e}", icon="🚨")
-            full_response_raw = f"_Error: An unexpected error occurred: {e}_"
+            final_message_for_storage = {"role": "assistant", "content": f"_Error: An unexpected error occurred: {e}_"}
         finally:
-            spinner.end() # Ensure spinner is always closed
-            if full_response_raw:
-                st.session_state.messages.append({"role": "assistant", "content": full_response_raw})
-            st.session_state.chat_messages.append({"role": "assistant", "content": full_response_raw})
+            spinner.end()
+            # Store the final structured message in both history lists
+            if final_message_for_storage.get("content") or final_message_for_storage.get("reasoning"):
+                st.session_state.messages.append(final_message_for_storage)
+                st.session_state.chat_messages.append(final_message_for_storage)
             st.session_state.input_disabled = False
     
-    # print(st.session_state.messages)
+    print(st.session_state.messages)
     st.rerun()
 
-# Ensure chat is stored at the end of the script run if messages were sent
-# This catches cases where the script ends without going through the input loop again
-# (e.g., after file upload, state reset, etc.)
 store_chat()
