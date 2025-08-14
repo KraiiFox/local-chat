@@ -88,7 +88,7 @@
         .primary-btn { background-color: var(--primary-color); }
         .primary-btn:hover { background-color: var(--primary-hover); }
         .delete-btn { background-color: var(--danger-color); }
-        .delete-btn:hover { background-color: var(--danger-hover); }
+        .delete-btn:hover { background-color: var(--c82333); }
         .edit-btn { background-color: var(--warning-color); color: var(--text-color); }
         .edit-btn:hover { background-color: var(--warning-hover); }
         .cancel-btn { background-color: var(--secondary-color); }
@@ -122,6 +122,35 @@
             margin-bottom: 0.5rem;
             font-weight: 500;
         }
+        /* --- CHANGE START: New styles for checkbox container --- */
+        #tools-checkbox-container {
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            padding: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        .tool-checkbox-item {
+            display: block;
+            margin-bottom: 0.6rem;
+        }
+        .tool-checkbox-item:last-child {
+            margin-bottom: 0;
+        }
+        .tool-checkbox-item label {
+            font-weight: normal;
+            display: inline-flex;
+            align-items: flex-start;
+            gap: 0.75rem;
+            cursor: pointer;
+        }
+        .tool-checkbox-item input[type="checkbox"] {
+            width: auto;
+            margin: 0;
+            margin-top: 0.15em; /* Align checkbox with first line of text */
+        }
+         /* --- CHANGE END --- */
         .form-row { display: flex; gap: 1rem; }
         .form-row > div { flex: 1; }
         .hidden { display: none; }
@@ -162,6 +191,14 @@
                     <label for="objective">Objective</label>
                     <textarea id="objective" name="objective" rows="4" placeholder="e.g., Check the AI subreddit and summarize the top post." required></textarea>
                     <p class="placeholder-info">You can use <code>%reminders%</code> to insert your saved reminders into the objective.</p>
+                    
+                    <!-- --- CHANGE START: Replace multi-select with a div for checkboxes --- -->
+                    <label>Enabled Tools</label>
+                    <div id="tools-checkbox-container">
+                        <!-- Checkboxes will be dynamically inserted here -->
+                    </div>
+                    <p class="placeholder-info">Select which tools this task can use. If none are selected, all available tools will be enabled by default.</p>
+                    <!-- --- CHANGE END --- -->
 
                     <div class="form-row">
                         <div>
@@ -247,7 +284,10 @@
         dayOfMonthFields: document.getElementById('day-of-month-fields'),
         remindersText: document.getElementById('reminders-text'),
         saveRemindersBtn: document.getElementById('save-reminders-btn'),
-        remindersSavedStatus: document.getElementById('reminders-saved-status')
+        remindersSavedStatus: document.getElementById('reminders-saved-status'),
+        // --- CHANGE START: Reference the new checkbox container div ---
+        toolsCheckboxContainer: document.getElementById('tools-checkbox-container')
+        // --- CHANGE END ---
     };
 
     const renderEmptyMessage = (listElement, message) => {
@@ -313,6 +353,40 @@
         }
     };
     
+    // --- CHANGE START: Update function to create checkboxes instead of options ---
+    const loadAvailableTools = async () => {
+        try {
+            const response = await fetch(`${apiUrl}/tools`);
+            const tools = await response.json();
+            elements.toolsCheckboxContainer.innerHTML = ''; // Clear existing content
+            tools.forEach(tool => {
+                const toolName = tool.function.name;
+                const description = tool.function.description;
+
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'tool-checkbox-item';
+
+                const label = document.createElement('label');
+                
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.value = toolName;
+                
+                const textNode = document.createTextNode(` ${toolName}: ${description}`);
+                
+                label.appendChild(checkbox);
+                label.appendChild(textNode);
+                itemDiv.appendChild(label);
+
+                elements.toolsCheckboxContainer.appendChild(itemDiv);
+            });
+        } catch (error) {
+            console.error('Failed to load available tools:', error);
+            elements.toolsCheckboxContainer.innerHTML = '<span>Error loading tools.</span>';
+        }
+    };
+    // --- CHANGE END ---
+    
     const loadReminders = async () => {
         try {
             const response = await fetch(`${apiUrl}/reminders`);
@@ -354,6 +428,11 @@
         elements.taskIdInput.value = '';
         elements.taskForm.classList.remove('active');
         elements.newTaskBtn.style.display = 'block';
+        // --- CHANGE START: Uncheck all tool checkboxes on reset ---
+        elements.toolsCheckboxContainer.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+            checkbox.checked = false;
+        });
+        // --- CHANGE END ---
     };
 
     // Event Listeners
@@ -391,10 +470,17 @@
             schedule_params.day = parseInt(elements.dayInput.value, 10);
         }
 
+        // --- CHANGE START: Get selected tools from checkboxes ---
+        const selectedTools = Array.from(
+            elements.toolsCheckboxContainer.querySelectorAll('input[type="checkbox"]:checked')
+        ).map(checkbox => checkbox.value);
+        // --- CHANGE END ---
+        
         const payload = {
             schedule_params: schedule_params,
             task_details: {
                 objective: elements.objectiveInput.value,
+                enabled_tools: selectedTools,
                 model_endpoint: "http://100.123.16.99:5000/v1", // Hardcoded as per original
                 model_name: "gpt-4",
                 api_key: "fox",
@@ -455,6 +541,15 @@
             elements.dayOfWeekSelect.value = params.day_of_week || 'mon';
             elements.dayInput.value = params.day || '';
 
+            // --- CHANGE START: Check the correct boxes for the task being edited ---
+            const enabledTools = task.task_details.enabled_tools || [];
+            elements.toolsCheckboxContainer.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+                // If the list from the server is empty (meaning default all), check the box.
+                // Otherwise, only check it if its value is in the list.
+                checkbox.checked = (enabledTools.length === 0) || enabledTools.includes(checkbox.value);
+            });
+            // --- CHANGE END ---
+
             updateFormVisibility();
             elements.taskForm.classList.add('active');
             elements.newTaskBtn.style.display = 'none';
@@ -468,6 +563,7 @@
         getRunningTasks();
     };
     
+    loadAvailableTools();
     loadReminders();
     refreshAllData();
     setInterval(refreshAllData, 5000); // Refresh data every 5 seconds

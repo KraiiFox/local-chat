@@ -1262,7 +1262,7 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                 st.session_state.chat_messages.append(final_message_for_storage)
             st.session_state.input_disabled = False
     
-    print(st.session_state.messages)
+    #   print(st.session_state.messages)
     st.rerun()
 
 store_chat()
