@@ -7,6 +7,7 @@ import asyncio
 import torch
 import aiohttp
 import json
+import requests
 import pickle
 import datetime
 import random
@@ -102,6 +103,7 @@ def initialize_session_state():
         "discovered_tools": {},
         "mcp_tool_states": {},
         "mcp_config_json_str": config_str,
+        "cache_enabled": True
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -117,6 +119,77 @@ try:
     )
 except Exception as e:
     st.error(f"Failed to connect to OpenAI compatible server at {st.session_state.server_endpoint}. Please ensure it's running. Error: {e}", icon="🚨")
+
+
+# --- KV Cache Management Functions ---
+async def save_chat_cache(chat_id: str, slot_id: int = 0):
+    """Saves the KV cache of a specific slot to a file named after the chat_id."""
+    if not st.session_state.get("cache_enabled", False):
+        return
+
+    endpoint = st.session_state.server_endpoint.replace("/v1", "") # Get base URL
+    url = f"{endpoint}/slots/{slot_id}?action=save"
+    payload = {"filename": f"{chat_id}.bin"}
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload, timeout=30) as response:
+                if response.status == 200:
+                    print(f"Successfully saved cache for chat '{chat_id}' from slot {slot_id}.")
+                    return True
+                else:
+                    error_text = await response.text()
+                    print(f"Failed to save cache for chat '{chat_id}'. Status: {response.status}, Response: {error_text}")
+                    return False
+    except Exception as e:
+        print(f"Error during cache save request for chat '{chat_id}': {e}")
+        return False
+
+async def load_chat_cache(chat_id: str, slot_id: int = 0):
+    """Loads a KV cache file into a specific slot."""
+    if not st.session_state.get("cache_enabled", False):
+        return
+
+    endpoint = st.session_state.server_endpoint.replace("/v1", "") # Get base URL
+    url = f"{endpoint}/slots/{slot_id}?action=restore"
+    payload = {"filename": f"{chat_id}.bin"}
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload, timeout=30) as response:
+                if response.status == 200:
+                    print(f"Successfully restored cache for chat '{chat_id}' into slot {slot_id}.")
+                    return True
+                else:
+                    error_text = await response.text()
+                    print(f"Failed to restore cache for chat '{chat_id}'. Status: {response.status}, Response: {error_text}")
+                    # This can happen if the cache file doesn't exist yet, which is normal for new chats.
+                    return False
+    except Exception as e:
+        print(f"Error during cache restore request for chat '{chat_id}': {e}")
+        return False
+
+async def erase_slot_cache(slot_id: int = 0):
+    """Erases the KV cache of a specific slot to ensure a clean state."""
+    if not st.session_state.get("cache_enabled", False):
+        return
+
+    endpoint = st.session_state.server_endpoint.replace("/v1", "") # Get base URL
+    url = f"{endpoint}/slots/{slot_id}?action=erase"
+
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, timeout=10) as response:
+                if response.status == 200:
+                    print(f"Successfully erased cache for slot {slot_id}.")
+                    return True
+                else:
+                    error_text = await response.text()
+                    print(f"Failed to erase cache for slot {slot_id}. Status: {response.status}, Response: {error_text}")
+                    return False
+    except Exception as e:
+        print(f"Error during cache erase request for slot {slot_id}': {e}")
+        return False
 
 
 def retrieve_models():
@@ -364,13 +437,31 @@ def on_preset_change():
 # --- Token Counting and File Processing ---
 def get_token_count(text):
     try:
-        encoding = tiktoken.get_encoding("o200k_base") # Or cl100k_base depending on model family
-        count = len(encoding.encode(text))
-        return count
-    except Exception as e:
-        print(f"Tiktoken error: {e}. Falling back to character count.")
-        return len(text) # Fallback estimate
+        # The /tokenize endpoint is at the server's root, not under /v1
+        base_url = st.session_state.server_endpoint.replace("/v1", "")
+        tokenize_url = f"{base_url}/tokenize"
 
+        payload = {"content": text}
+        headers = {"Content-Type": "application/json"}
+
+        response = requests.post(tokenize_url, json=payload, headers=headers)
+
+        # Check for successful response
+        if response.status_code == 200:
+            data = response.json()
+            # The token count is the length of the 'tokens' array in the response
+            return len(data.get("tokens", []))
+        else:
+            st.warning(f"Failed to get token count from API. Status: {response.status_code}", icon="⚠️")
+            print(f"Tokenize API error: {response.text}")
+            return -1
+
+    except requests.exceptions.RequestException as e:
+        st.error(f"Network error while trying to get token count: {e}", icon="🚨")
+        return -1
+    except Exception as e:
+        st.error(f"An unexpected error occurred during token counting: {e}", icon="🚨")
+        return -1
 def process_pdf(file):
     text = ""
     progress_bar = None
@@ -416,6 +507,7 @@ def model_call(client, messages, stream=True, available_tools=None):
             "top_k": st.session_state.top_k,
             "min_p": st.session_state.min_p,
             "presence_penalty": st.session_state.presence_penalty,
+            "id_slot": 0
         }
     }
     
@@ -561,9 +653,14 @@ async def update_chat_display():
 # --- Chat Storage ---
 def store_chat():
     if not st.session_state.get("message_sent", False):
-         return # Don't store if no messages were sent in this session yet
+         return
 
     chat_id = st.session_state.chat_id
+    loop = get_or_create_eventloop()
+
+    # --- New Cache-aware Logic ---
+    # 1. Save the current state of the conversation's cache
+    loop.run_until_complete(save_chat_cache(chat_id))
     # Generate title only if it doesn't exist for this chat ID
     if not st.session_state.chat_title:
          print("Generating title for new chat...")
@@ -607,6 +704,9 @@ def delete_chat(chat_id):
         st.error(f"Database error deleting chat {chat_id}: {e}", icon="🚨")
 
 def load_chat(chat_id):
+    loop = get_or_create_eventloop()
+    loop.run_until_complete(load_chat_cache(chat_id))
+
     try:
         with sqlite3.connect(DB_FILE) as conn:
             c = conn.cursor()
@@ -649,6 +749,10 @@ def load_chat(chat_id):
 def reset_chat_state(new_id=True):
     """Resets session state variables for a new chat."""
     print("Resetting chat state...")
+
+    loop = get_or_create_eventloop()
+    loop.run_until_complete(erase_slot_cache(0))
+
     st.session_state.message_sent = False
     st.session_state.files = []
     st.session_state.messages = []
@@ -888,6 +992,11 @@ User details:
             st.session_state.max_tokens = st.number_input("Max Tokens", 1, 16384, step=256, value=st.session_state.max_tokens)
             st.session_state.tools_enabled = st.checkbox("Enable Tools", value=st.session_state.tools_enabled)
             st.session_state.streaming_enabled = st.checkbox("Enable Streaming", value=st.session_state.streaming_enabled)
+            st.session_state.cache_enabled = st.checkbox(
+                "Enable KV Cache Persistence",
+                value=st.session_state.cache_enabled,
+                help="Requires starting the server with `--slots` and `--slot-save-path`."
+            )
 
     # --- Files Tab ---
     with files_tab:
