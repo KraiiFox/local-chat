@@ -27,7 +27,7 @@ from pypdf import PdfReader
 
 torch.classes.__path__ = []
 
-current_time = time.strftime("%Y-%m-%d %H:%M", time.localtime())
+current_time = time.strftime("%A %Y-%m-%d %H:%M %z", time.localtime())
 
 st.set_page_config(
     page_title="Simple Chat",
@@ -70,8 +70,8 @@ def initialize_session_state():
 
     defaults = {
         "server_endpoint": "http://100.123.16.99:5000/v1",
-        "api_key": "fox",
-        "message_sent": False,
+        "api_key": os.getenv("OPENROUTER_API_KEY", "fox"),
+        "message_sent": False,  
         "files": [],
         "messages": [], # Internal messages including system prompt, tool calls/results
         "chat_messages": [], # Messages displayed to the user
@@ -79,7 +79,7 @@ def initialize_session_state():
         "crawled_urls": [], # URLs processed by web search/extract
         "images": [], # Cache for image finder results [{description, img_url}]
         "input_disabled": False, # To disable input during processing
-        "model_name": "", # Set later from models list
+        "model_name": "qwen3-4b-thinking", # Set later from models list
         "web_context": [], # List of source URLs for citations [url1, url2,...]
         "total_tokens": 0, # Track token count (optional)
         "chat_id": gen_rand_id(), # Generate initial ID
@@ -126,9 +126,12 @@ def retrieve_models():
         def get_available_models():
             return [model.id for model in models]
         st.session_state.available_models = get_available_models()
-        if not st.session_state.model_name and st.session_state.available_models:
-            st.session_state.model_name = st.session_state.available_models[0] # Default to first model
-
+        # Only reset model_name if it's not in the available models
+        if (
+            st.session_state.available_models and
+            (not st.session_state.model_name or st.session_state.model_name not in st.session_state.available_models)
+        ):
+            st.session_state.model_name = st.session_state.available_models[0]
     except Exception as e:
         st.error(f"Could not retrieve models from server: {e}", icon="🚨")
         st.session_state.available_models = []
@@ -726,9 +729,7 @@ with st.sidebar:
     model_list_area.selectbox(
         "Model",
         st.session_state.available_models,
-        index=st.session_state.available_models.index(st.session_state.model_name) if st.session_state.model_name in st.session_state.available_models else 0,
         key="model_name", # Use key to bind selection to session state
-        # disabled=st.session_state.input_disabled, # Maybe disable only during model call?
         label_visibility="collapsed"
     )
     if refresh_button_area.button("🔃"):
