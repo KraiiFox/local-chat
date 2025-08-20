@@ -230,6 +230,28 @@
                         </div>
                     </div>
                     
+                    <!-- --- CHANGE START: Add model endpoint and model name fields --- -->
+                    <div class="form-row">
+                        <div>
+                            <label for="model-endpoint">Model Endpoint</label>
+                            <input type="text" id="model-endpoint" name="model_endpoint" placeholder="e.g., http://100.123.16.99:5000/v1" required>
+                        </div>
+                        <div>
+                            <label for="model-name">Model Name</label>
+                            <input type="text" id="model-name" name="model_name" placeholder="e.g., qwen3-4b" required>
+                        </div>
+                    </div>
+                    <!-- --- CHANGE END --- -->
+
+                    <!-- --- CHANGE START: Add API Key field --- -->
+                    <div class="form-row">
+                        <div>
+                            <label for="api-key">API Key</label>
+                            <input type="text" id="api-key" name="api_key" placeholder="Optional: API key for this task">
+                        </div>
+                    </div>
+                    <!-- --- CHANGE END --- -->
+
                     <div class="form-actions">
                         <button type="submit" class="primary-btn">Save Task</button>
                         <button type="button" id="cancel-btn" class="cancel-btn">Cancel</button>
@@ -286,7 +308,12 @@
         saveRemindersBtn: document.getElementById('save-reminders-btn'),
         remindersSavedStatus: document.getElementById('reminders-saved-status'),
         // --- CHANGE START: Reference the new checkbox container div ---
-        toolsCheckboxContainer: document.getElementById('tools-checkbox-container')
+        toolsCheckboxContainer: document.getElementById('tools-checkbox-container'),
+        // --- CHANGE END ---
+        // --- CHANGE START: Add references for new fields ---
+        modelEndpointInput: document.getElementById('model-endpoint'),
+        modelNameInput: document.getElementById('model-name'),
+        apiKeyInput: document.getElementById('api-key'),
         // --- CHANGE END ---
     };
 
@@ -433,6 +460,13 @@
             checkbox.checked = false;
         });
         // --- CHANGE END ---
+        // --- CHANGE START: Set default values for model endpoint and model name ---
+        elements.modelEndpointInput.value = "http://100.123.16.99:5000/v1";
+        elements.modelNameInput.value = "qwen3-4b-thinking";
+        // --- CHANGE END ---
+        // --- CHANGE START: Reset API Key field ---
+        elements.apiKeyInput.value = "";
+        // --- CHANGE END ---
     };
 
     // Event Listeners
@@ -481,9 +515,11 @@
             task_details: {
                 objective: elements.objectiveInput.value,
                 enabled_tools: selectedTools,
-                model_endpoint: "http://100.123.16.99:5000/v1", // Hardcoded as per original
-                model_name: "gpt-4",
-                api_key: "fox",
+                model_endpoint: elements.modelEndpointInput.value,
+                model_name: elements.modelNameInput.value,
+                // --- CHANGE START: Add API Key to payload if present ---
+                ...(elements.apiKeyInput.value ? { api_key: elements.apiKeyInput.value } : {})
+                // --- CHANGE END ---
             }
         };
         
@@ -548,6 +584,13 @@
                 // Otherwise, only check it if its value is in the list.
                 checkbox.checked = (enabledTools.length === 0) || enabledTools.includes(checkbox.value);
             });
+            // --- CHANGE END ---
+            // --- CHANGE START: Populate model endpoint and model name fields ---
+            elements.modelEndpointInput.value = task.task_details.model_endpoint || "http://100.123.16.99:5000/v1";
+            elements.modelNameInput.value = task.task_details.model_name || "qwen3-4b-thinking";
+            // --- CHANGE END ---
+            // --- CHANGE START: Populate API Key field if present ---
+            elements.apiKeyInput.value = task.task_details.api_key || "";
             // --- CHANGE END ---
 
             updateFormVisibility();
