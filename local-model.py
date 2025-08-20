@@ -275,7 +275,7 @@ def generate_title_from_model(messages):
     response = client.chat.completions.create(
         messages=[{"role": "user", "content": prompt}],
         model=st.session_state.model_name,
-        response_format={"type": "json_object"}, # Simplified for models that support it
+        response_format={"type": "json_object"},
         max_tokens=1024,
         temperature=0.8
     )
@@ -436,7 +436,7 @@ def model_call(client, messages, stream=True, available_tools=None):
                 # Yield reasoning as its own distinct type
                 reasoning_chunk = getattr(delta, 'reasoning', None) or getattr(delta, 'reasoning_content', None)
                 if reasoning_chunk:
-                    yield {"type": "reasoning", "content": reasoning_chunk}
+                    yield {"type": "reasoning_content", "content": reasoning_chunk}
 
                 # Yield content as before
                 if delta.content:
@@ -474,7 +474,7 @@ def model_call(client, messages, stream=True, available_tools=None):
             # First, yield reasoning if it exists
             reasoning_text = getattr(response_message, 'reasoning_content', None) or getattr(response_message, 'reasoning', None)
             if reasoning_text:
-                yield {"type": "reasoning", "content": str(reasoning_text)}
+                yield {"type": "reasoning_content", "content": str(reasoning_text)}
             
             # Second, yield tool calls if they exist
             if response_message.tool_calls:
@@ -517,7 +517,7 @@ async def update_chat_display():
         avatar = "🦊" if role == "user" else "🤖"
 
         # Get reasoning and content from the message dictionary
-        reasoning_text = message.get("reasoning")
+        reasoning_text = message.get("reasoning_content")
         content_text = message.get("content", "")
 
         if not isinstance(content_text, str):
@@ -1160,7 +1160,7 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                     spinner.end()
                     chunk_type = chunk_data.get("type")
 
-                    if chunk_type == "reasoning":
+                    if chunk_type == "reasoning_content":
                         current_turn_reasoning += chunk_data.get("content", "")
                         thoughts_placeholder.markdown(current_turn_reasoning + "▌")
                     
@@ -1183,7 +1183,7 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                 # Build the structured message for this turn
                 turn_message = {"role": "assistant"}
                 if current_turn_reasoning:
-                    turn_message["reasoning"] = current_turn_reasoning
+                    turn_message["reasoning_content"] = current_turn_reasoning
                 if current_turn_content:
                     turn_message["content"] = current_turn_content
 
@@ -1245,10 +1245,10 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
                     final_message_for_storage = turn_message
                     break
 
-            thoughts_placeholder.markdown(final_message_for_storage.get("reasoning", ""))
+            thoughts_placeholder.markdown(final_message_for_storage.get("reasoning_content", ""))
             message_placeholder.markdown(final_message_for_storage.get("content", "_Assistant did not provide a text response._"), unsafe_allow_html=True)
             
-            if not final_message_for_storage.get("reasoning"): 
+            if not final_message_for_storage.get("reasoning_content"): 
                 thoughts_expander.empty()
 
         except Exception as e:
@@ -1257,7 +1257,7 @@ if prompt := st.chat_input("Send a message...", disabled=st.session_state.input_
         finally:
             spinner.end()
             # Store the final structured message in both history lists
-            if final_message_for_storage.get("content") or final_message_for_storage.get("reasoning"):
+            if final_message_for_storage.get("content") or final_message_for_storage.get("reasoning_content"):
                 st.session_state.messages.append(final_message_for_storage)
                 st.session_state.chat_messages.append(final_message_for_storage)
             st.session_state.input_disabled = False
