@@ -365,6 +365,48 @@ def generate_title_from_model(messages):
     print(f"Generated title: {title}")
     return title.strip()
 
+def generate_followup_questions(messages):
+    formatted_messages = ""
+    for message in messages[-5:]:
+        # Only use the main content for the title prompt
+        content = message.get("content", "")
+        if message["role"] == "assistant":
+            formatted_messages += f"Assistant: {content}\n"
+        else:
+            formatted_messages += f"User: {content}\n"
+        
+
+    formatted_messages += "User: "
+
+    print(formatted_messages)
+    prompt = f"""
+    Based on the provided chat history, generate exactly three relevant and very short and concise follow-up questions as the User, NOT THE ASSISTANT! The questions should logically continue the conversation, mimic the user's writing style. Format the response as a single JSON object with a key named questions containing a list of the three questions.
+
+    Example Format:
+    {{questions: ["Is it worth the extra cost?", "What are the common side effects?", "Can you use it with other meds?"]}}
+
+    Chat History:
+    {formatted_messages}
+    """
+
+    response = client.chat.completions.create(
+        messages=[{"role": "user", "content": prompt}],
+        model=st.session_state.model_name,
+        response_format={"type": "json_object"},
+        max_tokens=1024,
+        temperature=0.8
+    )
+
+    questions = response.choices[0].message.content
+    try:
+        questions = json.loads(questions)
+    except (json.JSONDecodeError, KeyError):
+        questions = questions.strip().replace('"', '')
+    except json.JSONDecodeError as e:
+        print(f"Error decoding JSON: {e}")
+        return None
+    
+    return questions
 
 @st.cache_data
 def get_chat_history(limit, offset):
@@ -462,6 +504,7 @@ def get_token_count(text):
     except Exception as e:
         st.error(f"An unexpected error occurred during token counting: {e}", icon="🚨")
         return -1
+    
 def process_pdf(file):
     text = ""
     progress_bar = None
@@ -607,7 +650,7 @@ async def update_chat_display():
         image_results = dict(zip(image_tasks.keys(), results))
 
     # Second pass: Render messages using fetched/cached image URLs
-    for message in st.session_state.chat_messages:
+    for i, message in enumerate(st.session_state.chat_messages):
         role = message.get("role", "assistant")
         avatar = "🦊" if role == "user" else "🤖"
 
@@ -649,6 +692,30 @@ async def update_chat_display():
             elif not reasoning_text: # Handle genuinely empty messages
                 st.markdown("_Empty message_")
 
+            if i == len(st.session_state.chat_messages) - 1 and role == "assistant" and st.session_state.input_disabled == False:
+                try:
+                    await save_chat_cache(st.session_state.chat_id)
+
+                    followup = generate_followup_questions(st.session_state.chat_messages)
+
+                    await load_chat_cache(st.session_state.chat_id)
+                    #await erase_slot_cache(0)
+                    if followup and isinstance(followup, dict) and "questions" in followup:
+                        selected = st.pills(
+                            "🗣️",
+                            followup["questions"],
+                            selection_mode="single",
+                            key=f"followup_{len(st.session_state.chat_messages)}",
+                            label_visibility="collapsed"
+                        )
+                        if selected:
+                            st.session_state.messages.append({"role": "user", "content": selected})
+                            st.session_state.chat_messages.append({"role": "user", "content": selected})
+                            st.session_state.input_disabled = True
+                            st.session_state.message_sent = True
+                            st.rerun()
+                except Exception as e:
+                    st.warning(f"Could not generate follow-up questions: {e}")
 
 # --- Chat Storage ---
 def store_chat():
@@ -667,6 +734,7 @@ def store_chat():
          st.session_state.chat_title = generate_title_from_model(st.session_state.chat_messages)
 
     loop.run_until_complete(load_chat_cache(chat_id))
+    loop.run_until_complete(erase_slot_cache(0))
 
     try:
         with sqlite3.connect(DB_FILE) as conn:
@@ -706,8 +774,8 @@ def delete_chat(chat_id):
         st.error(f"Database error deleting chat {chat_id}: {e}", icon="🚨")
 
 def load_chat(chat_id):
-    loop = get_or_create_eventloop()
-    loop.run_until_complete(load_chat_cache(chat_id))
+    # loop = get_or_create_eventloop()
+    #loop.run_until_complete(load_chat_cache(chat_id))
 
     try:
         with sqlite3.connect(DB_FILE) as conn:
