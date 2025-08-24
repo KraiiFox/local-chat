@@ -666,6 +666,8 @@ def store_chat():
          print("Generating title for new chat...")
          st.session_state.chat_title = generate_title_from_model(st.session_state.chat_messages)
 
+    loop.run_until_complete(load_chat_cache(chat_id))
+
     try:
         with sqlite3.connect(DB_FILE) as conn:
             c = conn.cursor()
