@@ -3,3 +3,5 @@ test/
 __pycache__/
 mcp_servers.json
 web-search.log
+mcp_servers - Copy.json
+mcp_servers-old.json

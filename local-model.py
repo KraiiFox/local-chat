@@ -70,7 +70,7 @@ def initialize_session_state():
         config_str = DEFAULT_MCP_CONFIG
 
     defaults = {
-        "server_endpoint": "http://100.123.16.99:5000/v1",
+        "server_endpoint": "http://100.127.104.126:5000/v1",
         "api_key": os.getenv("OPENROUTER_API_KEY", "fox"),
         "message_sent": False,  
         "files": [],
@@ -537,7 +537,7 @@ def process_pdf(file):
 
 def model_call(client, messages, stream=True, available_tools=None):
     # This function is now simplified to accept a dynamic list of tools.
-    
+
     # Define parameters based on session state
     model_params = {
         "model": st.session_state.model_name,
@@ -553,7 +553,7 @@ def model_call(client, messages, stream=True, available_tools=None):
             "id_slot": 0
         }
     }
-    
+
     if available_tools:
         model_params["tools"] = available_tools
         model_params["tool_choice"] = "auto"
@@ -568,63 +568,80 @@ def model_call(client, messages, stream=True, available_tools=None):
             accumulated_tool_calls = []
 
             for chunk in completion:
-                delta = chunk.choices[0].delta
-                if not delta: continue
+                try:
+                    # --- FIX: Add this check ---
+                    if not chunk.choices:
+                        continue # Skip this chunk if it has no choices
 
-                # Yield reasoning as its own distinct type
-                reasoning_chunk = getattr(delta, 'reasoning', None) or getattr(delta, 'reasoning_content', None)
-                if reasoning_chunk:
-                    yield {"type": "reasoning_content", "content": reasoning_chunk}
+                    delta = chunk.choices[0].delta
+                    if not delta:
+                        continue
 
-                # Yield content as before
-                if delta.content:
-                    yield {"type": "content", "content": delta.content}
+                    # Yield reasoning as its own distinct type
+                    reasoning_chunk = getattr(delta, 'reasoning', None) or getattr(delta, 'reasoning_content', None)
+                    if reasoning_chunk:
+                        yield {"type": "reasoning_content", "content": reasoning_chunk}
 
-                # Accumulate and yield tool calls as before
-                if delta.tool_calls:
-                    for tool_call_chunk in delta.tool_calls:
-                        index = tool_call_chunk.index
-                        while len(accumulated_tool_calls) <= index:
-                            accumulated_tool_calls.append({"id": None, "type": "function", "function": {"name": None, "arguments": ""}})
-                        current_tool_info = accumulated_tool_calls[index]
-                        if tool_call_chunk.id:
-                            current_tool_info["id"] = tool_call_chunk.id
-                        if tool_call_chunk.function:
-                            if tool_call_chunk.function.name:
-                                current_tool_info["function"]["name"] = tool_call_chunk.function.name
-                            if tool_call_chunk.function.arguments:
-                                current_tool_info["function"]["arguments"] += tool_call_chunk.function.arguments
+                    # Yield content as before
+                    if delta.content:
+                        yield {"type": "content", "content": delta.content}
 
-                if chunk.choices[0].finish_reason == "tool_calls":
-                    filtered_tool_calls = [call for call in accumulated_tool_calls if call.get("function", {}).get("name")]
-                    if filtered_tool_calls:
-                        yield {"type": "tool_calls", "calls": filtered_tool_calls}
-                    accumulated_tool_calls = []
+                    # Accumulate and yield tool calls as before
+                    if delta.tool_calls:
+                        for tool_call_chunk in delta.tool_calls:
+                            index = tool_call_chunk.index
+                            while len(accumulated_tool_calls) <= index:
+                                accumulated_tool_calls.append({"id": None, "type": "function", "function": {"name": None, "arguments": ""}})
+                            current_tool_info = accumulated_tool_calls[index]
+                            if tool_call_chunk.id:
+                                current_tool_info["id"] = tool_call_chunk.id
+                            if tool_call_chunk.function:
+                                if tool_call_chunk.function.name:
+                                    current_tool_info["function"]["name"] = tool_call_chunk.function.name
+                                if tool_call_chunk.function.arguments:
+                                    current_tool_info["function"]["arguments"] += tool_call_chunk.function.arguments
 
-                if chunk.choices[0].finish_reason not in [None, "tool_calls", "stop"]:
-                    print(f"Streaming stopped unexpectedly: {chunk.choices[0].finish_reason}")
-                    yield {"type": "error", "content": f"Model stopped unexpectedly: {chunk.choices[0].finish_reason}"}
+                    if chunk.choices[0].finish_reason == "tool_calls":
+                        filtered_tool_calls = [call for call in accumulated_tool_calls if call.get("function", {}).get("name")]
+                        if filtered_tool_calls:
+                            yield {"type": "tool_calls", "calls": filtered_tool_calls}
+                        accumulated_tool_calls = []
+
+                    if chunk.choices[0].finish_reason not in [None, "tool_calls", "stop"]:
+                        print(f"Streaming stopped unexpectedly: {chunk.choices[0].finish_reason}")
+                        yield {"type": "error", "content": f"Model stopped unexpectedly: {chunk.choices[0].finish_reason}"}
+                        break
+
+                except IndexError as e:
+                    print(f"IndexError in model_call streaming: {e}")
+                    # This might still be useful for catching other unexpected index errors
+                    yield {"type": "error", "content": f"Error processing model response: {e}"}
                     break
 
         else: # Non-streaming Logic
-            response_message = completion.choices[0].message
-            
-            # First, yield reasoning if it exists
-            reasoning_text = getattr(response_message, 'reasoning_content', None) or getattr(response_message, 'reasoning', None)
-            if reasoning_text:
-                yield {"type": "reasoning_content", "content": str(reasoning_text)}
-            
-            # Second, yield tool calls if they exist
-            if response_message.tool_calls:
-                tool_calls_list = [
-                    {"id": tc.id, "type": tc.type, "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
-                    for tc in response_message.tool_calls
-                ]
-                yield {"type": "tool_calls", "calls": tool_calls_list}
+            try:
+                response_message = completion.choices[0].message
 
-            # Third, yield main content if it exists
-            elif response_message.content:
-                yield {"type": "content", "content": response_message.content}
+                # First, yield reasoning if it exists
+                reasoning_text = getattr(response_message, 'reasoning_content', None) or getattr(response_message, 'reasoning', None)
+                if reasoning_text:
+                    yield {"type": "reasoning_content", "content": str(reasoning_text)}
+
+                # Second, yield tool calls if they exist
+                if response_message.tool_calls:
+                    tool_calls_list = [
+                        {"id": tc.id, "type": tc.type, "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                        for tc in response_message.tool_calls
+                    ]
+                    yield {"type": "tool_calls", "calls": tool_calls_list}
+
+                # Third, yield main content if it exists
+                elif response_message.content:
+                    yield {"type": "content", "content": response_message.content}
+
+            except IndexError as e:
+                print(f"IndexError in model_call non-streaming: {e}")
+                yield {"type": "error", "content": f"Error processing model response: {e}"}
 
     except Exception as e:
         st.error(f"Model call failed: {e}", icon="🚨")
@@ -694,11 +711,13 @@ async def update_chat_display():
 
             if i == len(st.session_state.chat_messages) - 1 and role == "assistant" and st.session_state.input_disabled == False:
                 try:
-                    await save_chat_cache(st.session_state.chat_id)
+                    if st.session_state.cache_enabled:
+                        await save_chat_cache(st.session_state.chat_id)
 
                     followup = generate_followup_questions(st.session_state.chat_messages)
 
-                    await load_chat_cache(st.session_state.chat_id)
+                    if st.session_state.cache_enabled:
+                        await load_chat_cache(st.session_state.chat_id)
                     #await erase_slot_cache(0)
                     if followup and isinstance(followup, dict) and "questions" in followup:
                         selected = st.pills(
@@ -733,8 +752,9 @@ def store_chat():
          print("Generating title for new chat...")
          st.session_state.chat_title = generate_title_from_model(st.session_state.chat_messages)
 
-    loop.run_until_complete(load_chat_cache(chat_id))
-    loop.run_until_complete(erase_slot_cache(0))
+    if st.session_state.cache_enabled:
+        loop.run_until_complete(load_chat_cache(chat_id))
+        loop.run_until_complete(erase_slot_cache(0))
 
     try:
         with sqlite3.connect(DB_FILE) as conn:
